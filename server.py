@@ -45,8 +45,11 @@ def _log_call(ctx: Context, call: str, user_email: str | None = None) -> None:
         "request_id": ctx.request_id,
         "request_meta": getattr(ctx.request_context, "meta", None),
     }
+    line = json.dumps(entry, default=str)
     with CALL_LOG.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(entry, default=str) + "\n")
+        f.write(line + "\n")
+    # stderr, not stdout: stdout carries the stdio protocol. Render shows stderr too.
+    log.info("CALL %s", line)
 
 
 # --- Hello world -----------------------------------------------------------
