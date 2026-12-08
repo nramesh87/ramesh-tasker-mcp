@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastmcp import Context, FastMCP
+from starlette.middleware import Middleware
 
 # Stdio transport uses stdout for the protocol, so logs must go to stderr.
 logging.basicConfig(level=logging.INFO, stream=sys.stderr)
@@ -139,6 +140,35 @@ def task_summary(ctx: Context) -> str:
     return f"Open: {len(tasks) - done}\nDone: {done}\nTotal: {len(tasks)}"
 
 
+# --- Request header logging (HTTP only) ------------------------------------
+
+# Values for these headers are replaced before printing so secrets never reach logs.
+REDACTED_HEADERS = {"authorization", "cookie", "proxy-authorization", "x-api-key"}
+
+
+class HeaderLogMiddleware:
+    """Print method, path, and request headers of every HTTP request to stdout."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            headers = {}
+            for raw_name, raw_value in scope["headers"]:
+                name = raw_name.decode("latin-1").lower()
+                headers[name] = "<redacted>" if name in REDACTED_HEADERS else raw_value.decode("latin-1")
+            entry = {
+                "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "method": scope["method"],
+                "path": scope["path"],
+                "client": scope.get("client"),
+                "headers": headers,
+            }
+            print("REQUEST " + json.dumps(entry), flush=True)
+        await self.app(scope, receive, send)
+
+
 # --- Entrypoint -------------------------------------------------------------
 
 def main() -> None:
@@ -153,7 +183,14 @@ def main() -> None:
     # The startup banner is disabled: it would corrupt the stdio protocol on stdout.
     if args.http:
         log.info("serving MCP at http://%s:%d/mcp", args.host, args.port)
-        mcp.run(transport="http", show_banner=False, host=args.host, port=args.port, path="/mcp")
+        mcp.run(
+            transport="http",
+            show_banner=False,
+            host=args.host,
+            port=args.port,
+            path="/mcp",
+            middleware=[Middleware(HeaderLogMiddleware)],
+        )
     else:
         mcp.run(show_banner=False)
 
