@@ -1,0 +1,162 @@
+"""Hello-world FastMCP server with a small real-world task tracker.
+
+Run over stdio (Claude Desktop):
+    python server.py
+
+Run over streamable HTTP (claude.ai custom connectors, needs a public HTTPS URL):
+    python server.py --http --port 8000
+
+Deployed on Render: see render.yaml. Render sets PORT; HOST is set to 0.0.0.0 there.
+"""
+
+import argparse
+import json
+import logging
+import os
+import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastmcp import Context, FastMCP
+
+# Stdio transport uses stdout for the protocol, so logs must go to stderr.
+logging.basicConfig(level=logging.INFO, stream=sys.stderr)
+log = logging.getLogger("hw-mcp")
+
+mcp = FastMCP(
+    name="hello-world",
+    instructions="Demo server: a greeting tool and a personal task tracker.",
+)
+
+TASKS_FILE = Path(os.environ.get("TASKS_FILE", Path(__file__).parent / "tasks.json"))
+CALL_LOG = Path(os.environ.get("CALL_LOG", Path(__file__).parent / "calls.log"))
+
+
+def _log_call(ctx: Context, call: str) -> None:
+    """Append one JSON line per MCP call: UTC time, what was called, and who called it."""
+    entry = {
+        "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "call": call,
+        "session_id": ctx.session_id,
+        "client_id": ctx.client_id,
+        "request_id": ctx.request_id,
+        "request_meta": getattr(ctx.request_context, "meta", None),
+    }
+    with CALL_LOG.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, default=str) + "\n")
+
+
+# --- Hello world -----------------------------------------------------------
+
+@mcp.tool
+def hello(ctx: Context, name: str = "world") -> str:
+    """Return a friendly greeting for the given name."""
+    _log_call(ctx, "hello")
+    return f"Hello, {name}!"
+
+
+# --- Real-world example: task tracker --------------------------------------
+
+def _load_tasks() -> list[dict]:
+    if not TASKS_FILE.exists():
+        return []
+    text = TASKS_FILE.read_text(encoding="utf-8").strip()
+    return json.loads(text) if text else []
+
+
+def _save_tasks(tasks: list[dict]) -> None:
+    TASKS_FILE.write_text(json.dumps(tasks, indent=2), encoding="utf-8")
+
+
+@mcp.tool
+def add_task(ctx: Context, title: str, due: str | None = None) -> dict:
+    """Add a task. `due` is an optional ISO date such as 2026-12-31."""
+    _log_call(ctx, "add_task")
+    if due is not None:
+        datetime.fromisoformat(due)  # raises ValueError on bad input
+
+    task = {
+        "id": uuid.uuid4().hex[:8],
+        "title": title,
+        "due": due,
+        "done": False,
+        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    tasks = _load_tasks()
+    tasks.append(task)
+    _save_tasks(tasks)
+    log.info("added task %s", task["id"])
+    return task
+
+
+@mcp.tool
+def list_tasks(ctx: Context, status: str = "open") -> list[dict]:
+    """List tasks. `status` is 'open', 'done', or 'all'."""
+    _log_call(ctx, "list_tasks")
+    if status not in {"open", "done", "all"}:
+        raise ValueError("status must be 'open', 'done', or 'all'")
+
+    tasks = _load_tasks()
+    if status == "open":
+        return [t for t in tasks if not t["done"]]
+    if status == "done":
+        return [t for t in tasks if t["done"]]
+    return tasks
+
+
+@mcp.tool
+def complete_task(ctx: Context, task_id: str) -> dict:
+    """Mark a task as done by its id."""
+    _log_call(ctx, "complete_task")
+    tasks = _load_tasks()
+    for task in tasks:
+        if task["id"] == task_id:
+            task["done"] = True
+            _save_tasks(tasks)
+            return task
+    raise ValueError(f"No task with id {task_id!r}")
+
+
+@mcp.tool
+def delete_task(ctx: Context, task_id: str) -> str:
+    """Delete a task by its id."""
+    _log_call(ctx, "delete_task")
+    tasks = _load_tasks()
+    remaining = [t for t in tasks if t["id"] != task_id]
+    if len(remaining) == len(tasks):
+        raise ValueError(f"No task with id {task_id!r}")
+    _save_tasks(remaining)
+    return f"Deleted task {task_id}"
+
+
+@mcp.resource("tasks://summary")
+def task_summary(ctx: Context) -> str:
+    """Counts of open and completed tasks, readable as a resource."""
+    _log_call(ctx, "resource:tasks://summary")
+    tasks = _load_tasks()
+    done = sum(1 for t in tasks if t["done"])
+    return f"Open: {len(tasks) - done}\nDone: {done}\nTotal: {len(tasks)}"
+
+
+# --- Entrypoint -------------------------------------------------------------
+
+def main() -> None:
+    # Render injects PORT and needs the server on 0.0.0.0. Locally both default to
+    # loopback/8000 so nothing is exposed unless you ask for it.
+    parser = argparse.ArgumentParser(description="hello-world FastMCP server")
+    parser.add_argument("--http", action="store_true", help="serve over streamable HTTP instead of stdio")
+    parser.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))
+    args = parser.parse_args()
+
+    # The startup banner is disabled: it would corrupt the stdio protocol on stdout.
+    if args.http:
+        log.info("serving MCP at http://%s:%d/mcp", args.host, args.port)
+        mcp.run(transport="http", show_banner=False, host=args.host, port=args.port, path="/mcp")
+    else:
+        mcp.run(show_banner=False)
+
+
+if __name__ == "__main__":
+    main()
