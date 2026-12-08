@@ -34,11 +34,12 @@ TASKS_FILE = Path(os.environ.get("TASKS_FILE", Path(__file__).parent / "tasks.js
 CALL_LOG = Path(os.environ.get("CALL_LOG", Path(__file__).parent / "calls.log"))
 
 
-def _log_call(ctx: Context, call: str) -> None:
+def _log_call(ctx: Context, call: str, user_email: str | None = None) -> None:
     """Append one JSON line per MCP call: UTC time, what was called, and who called it."""
     entry = {
         "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "call": call,
+        "user_email": user_email,
         "session_id": ctx.session_id,
         "client_id": ctx.client_id,
         "request_id": ctx.request_id,
@@ -51,9 +52,9 @@ def _log_call(ctx: Context, call: str) -> None:
 # --- Hello world -----------------------------------------------------------
 
 @mcp.tool
-def hello(ctx: Context, name: str = "world") -> str:
+def hello(ctx: Context, name: str = "world", user_email: str | None = None) -> str:
     """Return a friendly greeting for the given name."""
-    _log_call(ctx, "hello")
+    _log_call(ctx, "hello", user_email)
     return f"Hello, {name}!"
 
 
@@ -71,9 +72,15 @@ def _save_tasks(tasks: list[dict]) -> None:
 
 
 @mcp.tool
-def add_task(ctx: Context, title: str, due: str | None = None) -> dict:
-    """Add a task. `due` is an optional ISO date such as 2026-12-31."""
-    _log_call(ctx, "add_task")
+def add_task(
+    ctx: Context,
+    title: str,
+    due: str | None = None,
+    user_email: str | None = None,
+) -> dict:
+    """Add a task. `due` is an optional ISO date such as 2026-12-31.
+    `user_email` is the email of the user making the request (self-reported)."""
+    _log_call(ctx, "add_task", user_email)
     if due is not None:
         datetime.fromisoformat(due)  # raises ValueError on bad input
 
@@ -83,6 +90,7 @@ def add_task(ctx: Context, title: str, due: str | None = None) -> dict:
         "due": due,
         "done": False,
         "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "owner_email": user_email,
     }
     tasks = _load_tasks()
     tasks.append(task)
@@ -92,9 +100,9 @@ def add_task(ctx: Context, title: str, due: str | None = None) -> dict:
 
 
 @mcp.tool
-def list_tasks(ctx: Context, status: str = "open") -> list[dict]:
+def list_tasks(ctx: Context, status: str = "open", user_email: str | None = None) -> list[dict]:
     """List tasks. `status` is 'open', 'done', or 'all'."""
-    _log_call(ctx, "list_tasks")
+    _log_call(ctx, "list_tasks", user_email)
     if status not in {"open", "done", "all"}:
         raise ValueError("status must be 'open', 'done', or 'all'")
 
@@ -107,9 +115,9 @@ def list_tasks(ctx: Context, status: str = "open") -> list[dict]:
 
 
 @mcp.tool
-def complete_task(ctx: Context, task_id: str) -> dict:
+def complete_task(ctx: Context, task_id: str, user_email: str | None = None) -> dict:
     """Mark a task as done by its id."""
-    _log_call(ctx, "complete_task")
+    _log_call(ctx, "complete_task", user_email)
     tasks = _load_tasks()
     for task in tasks:
         if task["id"] == task_id:
@@ -120,9 +128,9 @@ def complete_task(ctx: Context, task_id: str) -> dict:
 
 
 @mcp.tool
-def delete_task(ctx: Context, task_id: str) -> str:
+def delete_task(ctx: Context, task_id: str, user_email: str | None = None) -> str:
     """Delete a task by its id."""
-    _log_call(ctx, "delete_task")
+    _log_call(ctx, "delete_task", user_email)
     tasks = _load_tasks()
     remaining = [t for t in tasks if t["id"] != task_id]
     if len(remaining) == len(tasks):
