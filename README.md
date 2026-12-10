@@ -6,7 +6,6 @@ It exposes:
 
 | Kind     | Name              | What it does                                      |
 |----------|-------------------|---------------------------------------------------|
-| Tool     | `start_chat`      | Returns a new `chat_id` (UUID) for a conversation |
 | Tool     | `hello`           | Returns `Hello, <name>!`                          |
 | Tool     | `add_task`        | Adds a task with an optional ISO due date         |
 | Tool     | `list_tasks`      | Lists `open`, `done`, or `all` tasks              |
@@ -16,9 +15,9 @@ It exposes:
 
 ## chat_id
 
-Every tool except `start_chat` requires a `chat_id` argument, which must be a UUID.
+Every tool requires a `chat_id` argument, which must be a UUID.
 
-- claude.ai has no conversation ID of its own, so Claude calls `start_chat` once at the start of a conversation and passes the returned `chat_id` on every later call.
+- claude.ai has no conversation ID of its own. Claude gets one from the `start_chat` tool on [ramesh-start-chat-mcp](https://github.com/nramesh87/ramesh-start-chat-mcp) when a conversation has none, then passes it on every call.
 - Your own apps and agents can generate a UUID themselves and pass it.
 - A missing or malformed `chat_id` is rejected with "No valid chat_id. Call start_chat first…".
 - `chat_id` is for tracking, not authentication: any well-formed UUID is accepted.

@@ -7,6 +7,7 @@ import asyncio
 import os
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 
 from fastmcp import Client
@@ -31,7 +32,8 @@ async def main() -> None:
             tools = [t.name for t in await client.list_tools()]
             print("tools:", tools)
 
-            chat_id = (await client.call_tool("start_chat", {})).data["chat_id"]
+            # chat_id normally comes from the start-chat server; a random UUID stands in here.
+            chat_id = str(uuid.uuid4())
             print("chat_id:", chat_id)
 
             # A call without a valid chat_id must be rejected.

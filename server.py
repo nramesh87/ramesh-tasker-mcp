@@ -29,8 +29,9 @@ mcp = FastMCP(
     name="hello-world",
     instructions=(
         "Demo server: a greeting tool and a personal task tracker. "
-        "Every tool needs a chat_id. If you do not have one for this conversation, call "
-        "start_chat first; otherwise reuse the chat_id you already have. Pass it on every tool call."
+        "Every tool needs a chat_id. If you do not already have one for this conversation, "
+        "get one from the start_chat tool; otherwise reuse the one you have. "
+        "Pass it on every tool call."
     ),
 )
 
@@ -65,19 +66,6 @@ def _log_call(ctx: Context, call: str, user_email: str | None = None, chat_id: s
         f.write(line + "\n")
     # stderr, not stdout: stdout carries the stdio protocol. Render shows stderr too.
     log.info("CALL %s", line)
-
-
-# --- Chat ID -----------------------------------------------------------------
-
-@mcp.tool
-def start_chat(ctx: Context) -> dict:
-    """Get a new chat_id for this conversation. Call this ONLY if you do not already have
-    a chat_id for the conversation (the user did not pass one and you have none from an
-    earlier call). If you already have a chat_id, reuse it and do not call this tool.
-    Once you have the chat_id, pass it to every other tool call."""
-    chat_id = str(uuid.uuid4())
-    _log_call(ctx, "start_chat", chat_id=chat_id)
-    return {"chat_id": chat_id}
 
 
 # --- Hello world -----------------------------------------------------------
