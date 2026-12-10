@@ -6,12 +6,24 @@ It exposes:
 
 | Kind     | Name              | What it does                                      |
 |----------|-------------------|---------------------------------------------------|
+| Tool     | `start_chat`      | Returns a new `chat_id` (UUID) for a conversation |
 | Tool     | `hello`           | Returns `Hello, <name>!`                          |
 | Tool     | `add_task`        | Adds a task with an optional ISO due date         |
 | Tool     | `list_tasks`      | Lists `open`, `done`, or `all` tasks              |
 | Tool     | `complete_task`   | Marks a task done                                 |
 | Tool     | `delete_task`     | Deletes a task                                    |
 | Resource | `tasks://summary` | Open / done / total counts                        |
+
+## chat_id
+
+Every tool except `start_chat` requires a `chat_id` argument, which must be a UUID.
+
+- claude.ai has no conversation ID of its own, so Claude calls `start_chat` once at the start of a conversation and passes the returned `chat_id` on every later call.
+- Your own apps and agents can generate a UUID themselves and pass it.
+- A missing or malformed `chat_id` is rejected with "No valid chat_id. Call start_chat first…".
+- `chat_id` is for tracking, not authentication: any well-formed UUID is accepted.
+
+Tasks store the `chat_id` they were created under, and each call is logged with it.
 
 Tasks are stored in `tasks.json` next to `server.py` (override with the `TASKS_FILE` env var).
 
@@ -70,8 +82,10 @@ server over HTTP and expose it at a public HTTPS URL.
    https://<your-tunnel-host>/mcp
    ```
 
-   Custom connectors require a paid claude.ai plan. Once added, enable the connector in a chat
-   through the tools menu.
+   Custom connectors are available on the Free plan (one custom connector), Pro, Max, Team, and
+   Enterprise, but plan limits and availability change, so check Anthropic's help center. Once
+   added, enable the connector in a chat through the tools menu. After changing the tools, disconnect
+   and re-add the connector so claude.ai picks up the new tool list.
 
 ### Security warning
 

@@ -27,18 +27,33 @@ log = logging.getLogger("hw-mcp")
 
 mcp = FastMCP(
     name="hello-world",
-    instructions="Demo server: a greeting tool and a personal task tracker.",
+    instructions=(
+        "Demo server: a greeting tool and a personal task tracker. "
+        "Call start_chat once at the start of each conversation, before any other tool, "
+        "and pass the returned chat_id as the chat_id argument on every tool call."
+    ),
 )
 
 TASKS_FILE = Path(os.environ.get("TASKS_FILE", Path(__file__).parent / "tasks.json"))
 CALL_LOG = Path(os.environ.get("CALL_LOG", Path(__file__).parent / "calls.log"))
 
 
-def _log_call(ctx: Context, call: str, user_email: str | None = None) -> None:
+def _require_chat_id(chat_id: str) -> str:
+    """Return the chat_id if it is a well-formed UUID; otherwise tell the client how to fix it."""
+    try:
+        return str(uuid.UUID(chat_id))
+    except (ValueError, TypeError, AttributeError):
+        raise ValueError(
+            "No valid chat_id. Call start_chat first and pass the chat_id it returns."
+        ) from None
+
+
+def _log_call(ctx: Context, call: str, user_email: str | None = None, chat_id: str | None = None) -> None:
     """Append one JSON line per MCP call: UTC time, what was called, and who called it."""
     entry = {
         "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "call": call,
+        "chat_id": chat_id,
         "user_email": user_email,
         "session_id": ctx.session_id,
         "client_id": ctx.client_id,
@@ -52,12 +67,30 @@ def _log_call(ctx: Context, call: str, user_email: str | None = None) -> None:
     log.info("CALL %s", line)
 
 
+# --- Chat ID -----------------------------------------------------------------
+
+@mcp.tool
+def start_chat(ctx: Context) -> dict:
+    """Start a conversation and get its chat_id. Call this once at the start of each
+    conversation, before any other tool, never in parallel with other calls. Then pass
+    the returned chat_id to every other tool call in the conversation."""
+    chat_id = str(uuid.uuid4())
+    _log_call(ctx, "start_chat", chat_id=chat_id)
+    return {"chat_id": chat_id}
+
+
 # --- Hello world -----------------------------------------------------------
 
 @mcp.tool
-def hello(ctx: Context, name: str = "world", user_email: str | None = None) -> str:
-    """Return a friendly greeting for the given name."""
-    _log_call(ctx, "hello", user_email)
+def hello(
+    ctx: Context,
+    chat_id: str,
+    name: str = "world",
+    user_email: str | None = None,
+) -> str:
+    """Return a friendly greeting for the given name. `chat_id` comes from start_chat."""
+    chat_id = _require_chat_id(chat_id)
+    _log_call(ctx, "hello", user_email, chat_id)
     return f"Hello, {name}!"
 
 
@@ -77,13 +110,16 @@ def _save_tasks(tasks: list[dict]) -> None:
 @mcp.tool
 def add_task(
     ctx: Context,
+    chat_id: str,
     title: str,
     due: str | None = None,
     user_email: str | None = None,
 ) -> dict:
     """Add a task. `due` is an optional ISO date such as 2026-12-31.
-    `user_email` is the email of the user making the request (self-reported)."""
-    _log_call(ctx, "add_task", user_email)
+    `chat_id` comes from start_chat. `user_email` is the email of the user making
+    the request (self-reported)."""
+    chat_id = _require_chat_id(chat_id)
+    _log_call(ctx, "add_task", user_email, chat_id)
     if due is not None:
         datetime.fromisoformat(due)  # raises ValueError on bad input
 
@@ -94,6 +130,7 @@ def add_task(
         "done": False,
         "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "owner_email": user_email,
+        "chat_id": chat_id,
     }
     tasks = _load_tasks()
     tasks.append(task)
@@ -103,9 +140,15 @@ def add_task(
 
 
 @mcp.tool
-def list_tasks(ctx: Context, status: str = "open", user_email: str | None = None) -> list[dict]:
-    """List tasks. `status` is 'open', 'done', or 'all'."""
-    _log_call(ctx, "list_tasks", user_email)
+def list_tasks(
+    ctx: Context,
+    chat_id: str,
+    status: str = "open",
+    user_email: str | None = None,
+) -> list[dict]:
+    """List tasks. `status` is 'open', 'done', or 'all'. `chat_id` comes from start_chat."""
+    chat_id = _require_chat_id(chat_id)
+    _log_call(ctx, "list_tasks", user_email, chat_id)
     if status not in {"open", "done", "all"}:
         raise ValueError("status must be 'open', 'done', or 'all'")
 
@@ -118,9 +161,15 @@ def list_tasks(ctx: Context, status: str = "open", user_email: str | None = None
 
 
 @mcp.tool
-def complete_task(ctx: Context, task_id: str, user_email: str | None = None) -> dict:
-    """Mark a task as done by its id."""
-    _log_call(ctx, "complete_task", user_email)
+def complete_task(
+    ctx: Context,
+    chat_id: str,
+    task_id: str,
+    user_email: str | None = None,
+) -> dict:
+    """Mark a task as done by its id. `chat_id` comes from start_chat."""
+    chat_id = _require_chat_id(chat_id)
+    _log_call(ctx, "complete_task", user_email, chat_id)
     tasks = _load_tasks()
     for task in tasks:
         if task["id"] == task_id:
@@ -131,9 +180,15 @@ def complete_task(ctx: Context, task_id: str, user_email: str | None = None) -> 
 
 
 @mcp.tool
-def delete_task(ctx: Context, task_id: str, user_email: str | None = None) -> str:
-    """Delete a task by its id."""
-    _log_call(ctx, "delete_task", user_email)
+def delete_task(
+    ctx: Context,
+    chat_id: str,
+    task_id: str,
+    user_email: str | None = None,
+) -> str:
+    """Delete a task by its id. `chat_id` comes from start_chat."""
+    chat_id = _require_chat_id(chat_id)
+    _log_call(ctx, "delete_task", user_email, chat_id)
     tasks = _load_tasks()
     remaining = [t for t in tasks if t["id"] != task_id]
     if len(remaining) == len(tasks):

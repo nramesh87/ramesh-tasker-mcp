@@ -31,19 +31,35 @@ async def main() -> None:
             tools = [t.name for t in await client.list_tools()]
             print("tools:", tools)
 
-            print(await client.call_tool("hello", {"name": "Ada"}))
+            chat_id = (await client.call_tool("start_chat", {})).data["chat_id"]
+            print("chat_id:", chat_id)
 
-            task = (await client.call_tool("add_task", {"title": "Write README", "due": "2026-12-31"})).data
+            # A call without a valid chat_id must be rejected.
+            for bad in ({}, {"chat_id": "not-a-uuid"}):
+                try:
+                    await client.call_tool("hello", {"name": "Ada", **bad})
+                    raise SystemExit(f"FAIL: call with {bad or 'no chat_id'} was accepted")
+                except SystemExit:
+                    raise
+                except Exception as exc:
+                    print("rejected as expected:", str(exc).splitlines()[0])
+
+            print(await client.call_tool("hello", {"chat_id": chat_id, "name": "Ada"}))
+
+            task = (await client.call_tool(
+                "add_task", {"chat_id": chat_id, "title": "Write README", "due": "2026-12-31"}
+            )).data
             print("added:", task)
+            assert task["chat_id"] == chat_id, "task should store the chat_id"
 
-            print("open:", (await client.call_tool("list_tasks", {"status": "open"})).data)
-            print(await client.call_tool("complete_task", {"task_id": task["id"]}))
-            print("done:", (await client.call_tool("list_tasks", {"status": "done"})).data)
+            print("open:", (await client.call_tool("list_tasks", {"chat_id": chat_id, "status": "open"})).data)
+            print(await client.call_tool("complete_task", {"chat_id": chat_id, "task_id": task["id"]}))
+            print("done:", (await client.call_tool("list_tasks", {"chat_id": chat_id, "status": "done"})).data)
 
             resource = await client.read_resource("tasks://summary")
             print("summary:\n" + resource[0].text)
 
-            print(await client.call_tool("delete_task", {"task_id": task["id"]}))
+            print(await client.call_tool("delete_task", {"chat_id": chat_id, "task_id": task["id"]}))
 
         print("call log:")
         print(call_log.read_text(encoding="utf-8"))
